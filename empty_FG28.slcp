@@ -1,0 +1,45 @@
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: empty_FG28
+label: empty_FG28
+description: |
+  This example project shows an empty configuration that can be used as a starting point to add components and functionality.
+category: Example|Platform
+filter:
+- name: Device Type
+  value: [SoC]
+- name: MCU
+  value: [32-bit MCU]
+- name: Project Difficulty
+  value: [Beginner]
+package: platform
+quality: production
+readme:
+- {path: readme.md}
+- {path: readme.md}
+source:
+- {path: app.c}
+include:
+- path: .
+  file_list:
+  - {path: app.h}
+sdk: {id: simplicity_sdk, version: 2025.6.0}
+toolchain_settings: []
+component:
+- {id: EFR32ZG28B312F1024IM68}
+- {id: brd4001a}
+- {id: brd4400b}
+- {id: clock_manager}
+- {id: device_init}
+- {id: emlib_prs}
+- {id: emlib_timer}
+- {id: emlib_usart}
+- instance: [vcom]
+  id: iostream_eusart
+- {id: iostream_retarget_stdio}
+- {id: sl_main}
+define:
+- {name: DEBUG_EFM}
+ui_hints:
+  highlight:
+  - {path: readme.md, focus: true}
+
