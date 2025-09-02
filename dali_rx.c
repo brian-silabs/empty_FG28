@@ -231,12 +231,14 @@ void initDaliRxTimer(void)
   TIMER_InitCC_TypeDef timerCCInit = TIMER_INITCC_DEFAULT;
   LDMA_Descriptor_t *descTmr = &descRxTimer[0];
 
+  uint32_t pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
+
   // Request a DMA channel with callback function if using DMADRV
   allocateTmrDmaCh();
 
   // Configure CC channel, must use CC0 for reload and start
   timerCCInit.prsInput = true;
-  timerCCInit.prsSel = PIN_PRS_CH;
+  timerCCInit.prsSel = pin_prs_ch;
   setPrsInputType();                    // For EFR32 S2
   TIMER_InitCC(TO_TIMER, 0, &timerCCInit);
   TIMER_InitCC(DALI_TIMER, 0, &timerCCInit);

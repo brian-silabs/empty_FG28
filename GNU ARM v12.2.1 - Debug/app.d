@@ -1,4 +1,5 @@
-app.o: ../app.c ../dali_config.h \
+app.o: ../app.c \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\emlib\inc/em_gpio.h \
  C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/em_device.h \
  C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28b312f1024im68.h \
  C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\CMSIS\Core\Include/core_cm33.h \
@@ -63,8 +64,14 @@ app.o: ../app.c ../dali_config.h \
  C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28_dma_descriptor.h \
  C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28_ldmaxbar_defines.h \
  C:\Temp\v5_workspace\empty_FG28\autogen/sl_component_catalog.h \
- ../dali_define.h ../dali_macro.h
-../dali_config.h:
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_assert.h \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\emlib\inc/em_bus.h \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_common.h \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_assert.h \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_enum.h \
+ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\service\device_manager\inc/sl_device_gpio.h \
+ ../dali_config.h ../dali_define.h ../dali_macro.h
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\emlib\inc/em_gpio.h:
 C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/em_device.h:
 C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28b312f1024im68.h:
 C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\CMSIS\Core\Include/core_cm33.h:
@@ -129,5 +136,12 @@ C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconL
 C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28_dma_descriptor.h:
 C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\Device\SiliconLabs\EFR32ZG28\Include/efr32zg28_ldmaxbar_defines.h:
 C:\Temp\v5_workspace\empty_FG28\autogen/sl_component_catalog.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_assert.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\emlib\inc/em_bus.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_common.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_assert.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\common\inc/sl_enum.h:
+C:\Temp\v5_workspace\empty_FG28\simplicity_sdk_2025.6.0\platform\service\device_manager\inc/sl_device_gpio.h:
+../dali_config.h:
 ../dali_define.h:
 ../dali_macro.h:

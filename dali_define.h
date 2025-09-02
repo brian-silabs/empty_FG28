@@ -69,6 +69,7 @@
 // DALI status
 typedef enum {
   DALI_IDLE,
+  DALI_ABORTED_TX,
   DALI_FORWARD_TX,
   DALI_DATA_RX_TIMEOUT,
   DALI_BACKWARD_RX,

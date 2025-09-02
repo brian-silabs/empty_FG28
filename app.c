@@ -16,6 +16,7 @@
  ******************************************************************************/
 
 #include "stdio.h"
+#include "em_gpio.h"
 
 #include "dali_config.h"
 #include "dali_define.h"
@@ -33,12 +34,16 @@
   uint8_t bwdData = 0;          // Backward frame data
   DaliStatus_t state;           // DALI status
 
+  uint32_t uglyWait = (3 * 39000);
+
 
 /***************************************************************************//**
  * Initialize application.
  ******************************************************************************/
 void app_init(void)
 {
+  GPIO_PinModeSet(gpioPortA,12,gpioModePushPull,0);
+
   // Initialize DALI interface
   initDali();
 
@@ -73,6 +78,27 @@ void app_process_action(void)
     }
   } else {
     switch (state) {
+      case DALI_FORWARD_TX:
+        // Wait for a few ms and abort
+        while(uglyWait > 0){
+            uglyWait--;
+        }
+        GPIO_PinOutSet(gpioPortA, 12);
+        printf("AbortTx\n");
+        /* Make sure disabled first, before resetting other registers */
+        USART0->CMD = USART_CMD_TXDIS;
+        setDaliStatus(DALI_ABORTED_TX);
+        break;
+
+      case DALI_ABORTED_TX:
+        printf("Restoring Tx ability\n");
+        USART0->CMD = USART_CMD_CLEARTX ;
+        while (!(USART0->STATUS & USART_STATUS_TXBL)) {
+        }
+        USART0->CMD = USART_CMD_TXEN ;
+        setDaliStatus(DALI_IDLE);
+        break;
+
       case DALI_DATA_RX_TIMEOUT:
         printf("Data RX Timeout\n");
         setDaliStatus(DALI_IDLE);

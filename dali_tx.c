@@ -56,6 +56,51 @@ static const LDMA_Descriptor_t wriSingleTx =
   LDMA_DESCRIPTOR_SINGLE_WRITE(DALI_BACKWARD_TX_DONE, &daliStatus);
 #endif
 
+
+/*
+   USART_TX_GPIO_PRS (A)
+              |
+              |
+              |\
+              | \
+              |  )--\
+              | /     )----[ XOR ]---->  A ⊕ B
+              |/    _/
+              |   _/
+              |  /
+              | /
+   USART_TX_PRS (B)
+*/
+static void initTransmitCollisionDetection(void)
+{
+  CMU_ClockEnable(cmuClock_GPIO, true);
+  CMU_ClockEnable(cmuClock_PRS, true);
+
+  uint32_t usartTxGpioPrs = PRS_GetFreeChannel(prsTypeAsync);
+  uint32_t usartTxCollisionPrs = PRS_GetFreeChannel(prsTypeAsync);
+
+  if((usartTxGpioPrs > 5) || (usartTxCollisionPrs > 5))
+  {
+    while(1);//wont work on port A B
+  }
+
+  // USART0_TX_GPIO --------- PRS CHx --------> XOR
+  PRS_SourceAsyncSignalSet(usartTxGpioPrs,
+                           PRS_ASYNC_CH_CTRL_SOURCESEL_GPIO,
+                           PRS_ASYNC_CH_CTRL_SIGSEL_GPIOPIN7);
+
+  // USART0_TX --------- PRS CHx --------> XOR
+  PRS_SourceAsyncSignalSet(usartTxCollisionPrs,
+                           PRS_ASYNC_CH_CTRL_SOURCESEL_USART0,
+                           PRS_ASYNC_CH_CTRL_SIGSEL_USART0TX);
+
+  // Configure PRS logic
+  PRS_Combine(usartTxCollisionPrs, usartTxGpioPrs, prsLogic_A_XOR_B);
+
+  // Route output to LED1
+  PRS_PinOutput(usartTxCollisionPrs, prsTypeAsync, gpioPortA , 12);
+}
+
 /***************************************************************************//**
  * @brief
  *   Initialize LDMA.
@@ -137,6 +182,9 @@ void initDali(void)
 
   // Initialize USART for DALI TX
   initDaliTx();
+
+  //
+  //initTransmitCollisionDetection();
 
   // Initialize TIMER and PRS for DALI RX
   initDaliRxTimer();
