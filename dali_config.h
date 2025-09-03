@@ -31,9 +31,13 @@
 #define SPI_USART_NUM   0
 
 // PRS channels
-#define PIN_PRS_CH      0
-#define TX_PRS_CH       1
-#define TIMER_PRS_CH    2
+//#define PIN_PRS_CH      0
+//#define TX_PRS_CH       1
+//#define TIMER_PRS_CH    2
+
+extern uint32_t pin_prs_ch;
+extern uint32_t tx_prs_ch;
+extern uint32_t timer_prs_ch;
 
 #if !defined(DALI_USE_DMADRV)
 // DMA channels

@@ -45,14 +45,12 @@ static const LDMA_Descriptor_t m2mLinkRx =
   LDMA_DESCRIPTOR_LINKREL_M2M_HALF(&DALI_RX_DIN, &rxData, 1UL, 1UL);
 static const LDMA_Descriptor_t wriLinkRx =
   LDMA_DESCRIPTOR_LINKREL_WRITE(DALI_HALF_T, &DALI_TIMER->TOP, 1UL);
-static const LDMA_Descriptor_t syncLinkRxPin =
-  LDMA_DESCRIPTOR_LINKREL_SYNC(0, SYNC_RXPIN, SYNC_RXPIN, SYNC_RXPIN, 1UL);
+static LDMA_Descriptor_t syncLinkRxPin =
+  LDMA_DESCRIPTOR_LINKREL_SYNC(0, 0xA, 0xA, 0xA, 1UL);
 #if !defined(DALI_SECONDARY)
-static const LDMA_Descriptor_t syncLinkTxc =
-  LDMA_DESCRIPTOR_LINKREL_SYNC(0, SYNC_TXC, SYNC_TXC, SYNC_TXC, 1UL);
+static LDMA_Descriptor_t syncLinkTxc =
+  LDMA_DESCRIPTOR_LINKREL_SYNC(0, 0xA, 0xA, 0xA, 1UL);
 #endif
-
-#if defined(DALI_USE_DMADRV)
 
 /***************************************************************************//**
  * @brief
@@ -66,67 +64,17 @@ bool completeDaliRx(unsigned int channel, unsigned int primary, void *user)
   (void) user;
 
   // End of RX, stop RX pin DMA, disable RX pin PRS source and stop timers
-  stopRxPinDma();
-  resetRxPinPrs();
+  LDMA->CHDIS = (1 << daliRxPinCh);
+
+  PRS->ASYNC_CH[pin_prs_ch].CTRL &= ~_PRS_ASYNC_CH_CTRL_SOURCESEL_MASK;
   DALI_TIMER->CMD = TIMER_CMD_STOP;
+
   TO_TIMER->CMD = TIMER_CMD_STOP;
 
-#if !defined(DALI_SECONDARY)
   // Receive backward message, ready for decode
   setDaliStatus(DALI_BACKWARD_RX);
   return true;
-#else
-  // Receive forward message, ready for decode
-  setDaliStatus(DALI_FORWARD_RX);
-
-  // Set settling time for backward TX and start
-  TIMER_CounterSet(TO_TIMER, 0);
-  TIMER_TopSet(TO_TIMER, TX_BWARD_WAIT);
-  TO_TIMER->CMD = TIMER_CMD_START;
-  return true;
-#endif
 }
-
-#else
-
-/***************************************************************************//**
- * @brief
- *   LDMA Interrupt handler
- ******************************************************************************/
-void LDMA_IRQHandler(void)
-{
-  uint32_t pending;
-
-  // Read and clear the interrupt source
-  pending = LDMA_IntGet();
-  LDMA_IntClear(pending);
-
-  if (pending & (1 << DMA_CH_RX_TMR)) {
-    // End of RX, stop RX pin DMA, disable RX pin PRS source and stop timers
-    stopRxPinDma();
-    resetRxPinPrs();
-    DALI_TIMER->CMD = TIMER_CMD_STOP;
-    TO_TIMER->CMD = TIMER_CMD_STOP;
-
-#if !defined(DALI_SECONDARY)
-    // Receive backward message, ready for decode
-    setDaliStatus(DALI_BACKWARD_RX);
-#else
-    // Receive forward message, ready for decode
-    setDaliStatus(DALI_FORWARD_RX);
-
-    // Set settling time for backward TX and start
-    TIMER_CounterSet(TO_TIMER, 0);
-    TIMER_TopSet(TO_TIMER, TX_BWARD_WAIT);
-    TO_TIMER->CMD = TIMER_CMD_START;
-#endif
-  } else if (pending & LDMA_IF_ERROR) {
-    while (1) {
-    }
-  }
-}
-
-#endif
 
 /**************************************************************************//**
  * @brief
@@ -138,26 +86,18 @@ void TO_TIMER_ISR(void)
   TIMER_IntClear(TO_TIMER, TIMER_IF_OF);
 
   // RX timeout, stop RX pin DMA, disable RX pin PRS source and stop timers
-  stopRxPinDma();
-  resetRxPinPrs();
+  LDMA->CHDIS = (1 << daliRxPinCh);
+  PRS->ASYNC_CH[pin_prs_ch].CTRL &= ~_PRS_ASYNC_CH_CTRL_SOURCESEL_MASK;
+
   DALI_TIMER->CMD = TIMER_CMD_STOP;
   TO_TIMER->CMD = TIMER_CMD_STOP;
 
-#if !defined(DALI_SECONDARY)
   // Check RX data or RX backward timeout
   if (TO_TIMER->TOP == RX_EDGE_TO) {
     setDaliStatus(DALI_DATA_RX_TIMEOUT);
   } else {
     setDaliStatus(DALI_BACKWARD_RX_TIMEOUT);
   }
-#else
-  // Check RX data or TX backward timeout
-  if (TO_TIMER->TOP == RX_EDGE_TO) {
-    setDaliStatus(DALI_DATA_RX_TIMEOUT);
-  } else {
-    setDaliStatus(DALI_BACKWARD_TX_READY);
-  }
-#endif
 }
 
 /***************************************************************************//**
@@ -166,18 +106,28 @@ void TO_TIMER_ISR(void)
  ******************************************************************************/
 void initDaliRxPrs(void)
 {
+    syncLinkRxPin.sync.syncClr = SYNC_RXPIN;
+    syncLinkRxPin.sync.matchVal = SYNC_RXPIN;
+    syncLinkRxPin.sync.matchEn = SYNC_RXPIN;
+  #if !defined(DALI_SECONDARY)
+    syncLinkTxc.sync.syncClr = SYNC_TXC;
+    syncLinkTxc.sync.matchVal = SYNC_TXC;
+    syncLinkTxc.sync.matchEn = SYNC_TXC;
+  #endif
+
   LDMA_Descriptor_t *descPin = &descRxPin[0];
 
   // Request a DMA channel without callback function if using DMADRV
-  allocatePinDmaCh();
+  DMADRV_AllocateChannel(&daliRxPinCh, NULL);
 
   // Configure GPIO toggle as PRS source
   GPIO_PinModeSet(DALI_RX_PORT, DALI_RX_PIN, gpioModeInput, 1);
   GPIO_ExtIntConfig(DALI_RX_PORT, DALI_RX_PIN, DALI_RX_PIN, false, false,
                     false);
-  initPinPrs();
 
-#if !defined(DALI_SECONDARY)
+  pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
+  PRS_SourceAsyncSignalSet(pin_prs_ch, PRS_ASYNC_CH_CTRL_SOURCESEL_NONE, PIN_PRS_SIG);
+
   // Setup RX pin LDMA descriptor, wait TX complete to start
   *descPin = syncLinkTxc;
 
@@ -190,19 +140,31 @@ void initDaliRxPrs(void)
   // PRS input from RX pin is selected for RX and timeout timers
   descPin++;
   *descPin = wriLinkRx;
-  setRxPinPrs();
+  descPin->wri.immVal = PRS->ASYNC_CH[pin_prs_ch].CTRL
+                        | PIN_PRS_SRC;
+  descPin->wri.dstAddr =
+    (uint32_t)(&PRS->ASYNC_CH[pin_prs_ch].CTRL);
 
   // Re-enable rising edge reload for idle level high
-  setTimerRisingEdge();
+  descPin++;
+  *descPin = wriLinkRx;
+  descPin->wri.immVal = DALI_TIMER->CTRL | _TIMER_CTRL_RISEA_MASK;
+  descPin->wri.dstAddr = (uint32_t)(&DALI_TIMER->CTRL);
+  descPin++;
+  *descPin = wriLinkRx;
+  descPin->wri.immVal = TO_TIMER->CTRL | _TIMER_CTRL_RISEA_MASK;
+  descPin->wri.dstAddr = (uint32_t)(&TO_TIMER->CTRL);
 
   descPin++;
-#endif
 
   // Wait RX pin edges to start, infinite loop
   *descPin = syncLinkRxPin;
 
   // Toggle edge detection for next PRS trigger if EFR32 S2
-  syncEdgeToggle();
+  descPin++;
+  *descPin = wriLinkRx;
+  descPin->wri.immVal = SYNC_RXPIN << _LDMA_SYNCHWSEL_SYNCSETEDGE_SHIFT;
+  descPin->wri.dstAddr = (uint32_t)(&LDMA->SYNCHWSEL_TGL);
 
   // Refresh TOP and TOPB value when edge is detected
   descPin++;
@@ -218,7 +180,8 @@ void initDaliRxPrs(void)
   *descPin = wriLinkRx;
   descPin->wri.immVal = RX_EDGE_TO;
   descPin->wri.dstAddr = (uint32_t)(&TO_TIMER->TOP);
-  loopBackDesc();               // Wait next RX pin edge
+  descPin->wri.linkAddr = -16;
+
 }
 
 /***************************************************************************//**
@@ -231,22 +194,30 @@ void initDaliRxTimer(void)
   TIMER_InitCC_TypeDef timerCCInit = TIMER_INITCC_DEFAULT;
   LDMA_Descriptor_t *descTmr = &descRxTimer[0];
 
-  uint32_t pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
-
   // Request a DMA channel with callback function if using DMADRV
-  allocateTmrDmaCh();
+  DMADRV_AllocateChannel(&daliRxTmrCh, NULL);          \
+  DMADRV_MemoryPeripheral(daliRxTmrCh,                 \
+                          dmadrvPeripheralSignal_NONE, \
+                          rxData,                      \
+                          rxData,                      \
+                          false,                       \
+                          1,                           \
+                          dmadrvDataSize1,             \
+                          completeDaliRx,              \
+                          NULL);                       \
+  LDMA->CHDIS = 1 << daliRxTmrCh;                      \
 
   // Configure CC channel, must use CC0 for reload and start
   timerCCInit.prsInput = true;
   timerCCInit.prsSel = pin_prs_ch;
-  setPrsInputType();                    // For EFR32 S2
+  timerCCInit.prsInputType = timerPrsInputAsyncLevel;
   TIMER_InitCC(TO_TIMER, 0, &timerCCInit);
   TIMER_InitCC(DALI_TIMER, 0, &timerCCInit);
 
   // Configure RX TIMER
   timerInit.enable = false;
   timerInit.riseAction = timerInputActionReloadStart;
-  setTimerFallingEdge();                // For EFR32 S2
+  timerInit.fallAction = timerInputActionReloadStart;
   TIMER_Init(DALI_TIMER, &timerInit);
 
   // Configure timeout TIMER, prescale for longer interval
@@ -260,10 +231,10 @@ void initDaliRxTimer(void)
   NVIC_ClearPendingIRQ(TO_TIMER_IRQn);
 
   // Configure RX TIMER OF as PRS source
-  setRxTimerPrs();
+  PRS_SourceAsyncSignalSet(timer_prs_ch, TIMER_PRS_SRC, TIMER_PRS_SIG);
 
   // Select PRS channel for DMA request
-  setDmaReqPrsCh();
+  PRS_ConnectConsumer(timer_prs_ch, prsTypeAsync, PRS_DMA_REQ);
 
   // Setup RX TIMER LDMA descriptor
   *descTmr = m2mLinkRx;
@@ -293,26 +264,22 @@ void startDaliRxDma(void)
   TIMER_TopBufSet(DALI_TIMER, DALI_ONE_T);
 
   // Idle level high, disable rising edge reload to avoid false trigger
-  resetRiseReload();
-  // Set first trigger edge (rising or falling) if EFR32 S2
-  setDmaStartEdge();
+  DALI_TIMER->CTRL &= ~_TIMER_CTRL_RISEA_MASK;
+  TO_TIMER->CTRL &= ~_TIMER_CTRL_RISEA_MASK;
 
-#if !defined(DALI_SECONDARY)
+  // Set first trigger edge (rising or falling) if EFR32 S2
+  LDMA->SYNCHWSEL_SET = SYNC_RXPIN << _LDMA_SYNCHWSEL_SYNCSETEDGE_SHIFT;
+
   // Clear timeout timer, set timeout interval
   TIMER_CounterSet(TO_TIMER, 0);
   TIMER_TopSet(TO_TIMER, RX_BWARD_TO);
-#else
-  setPinPrs();
-  // Idle level high, re-enable rising edge reload
-  setRiseReload();
-  // Clear timeout timer, set timeout interval
-  TIMER_CounterSet(TO_TIMER, 0);
-  TIMER_TopSet(TO_TIMER, RX_EDGE_TO);
-  setDaliStatus(DALI_FORWARD_RX_WAIT);
-#endif
 
   // Activate DMA RX, no interrupt for pin DMA (infinite loop)
-  startPinTmrTransfer();
+  LDMA_StartTransfer(daliRxPinCh, (void *)&xferRxPin,
+                     (void *)&descRxPin);
+  LDMA_StartTransfer(daliRxTmrCh, (void *)&xferRxTimer,
+                     (void *)&descRxTimer);
+  LDMA_IntDisable(1 << daliRxPinCh);
 }
 
 /***************************************************************************//**
@@ -366,28 +333,9 @@ bool decodeDaliRx(uint8_t *addr, uint8_t *data)
   j = rxData[0] & 0xff;
   *data = (manchesterDecodeTable[i] << 4) | manchesterDecodeTable[j];
 
-#if !defined(DALI_SECONDARY)
   (void)addr;
   (void)data;
   // Idle if backward message receive
   setDaliStatus(DALI_IDLE);
   return true;
-#else
-  // Get second encoded half word if forward frame
-  *addr = *data;
-  rxData[1] = 0;
-  for (i = (16 + RX_START); i < (32 + RX_START); i++) {
-    rxData[1] <<= 1;
-    rxData[1] |= (rxData[i] & (1 << DALI_RX_PIN)) >> DALI_RX_PIN;
-  }
-
-  // Decode second encoded half word to byte
-  i = rxData[1] >> 8;
-  j = rxData[1] & 0xff;
-  *data = (manchesterDecodeTable[i] << 4) | manchesterDecodeTable[j];
-
-  // Wait timeout to TX backward if forward message receive
-  setDaliStatus(DALI_BACKWARD_TX_WAIT);
-  return true;
-#endif
 }

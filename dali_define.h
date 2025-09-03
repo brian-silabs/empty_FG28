@@ -189,8 +189,8 @@ typedef enum {
 #define DALI_ONE_T      (DALI_HALF_T * 2) + 1
 
 // RX DMA SYNC trigger values
-#define SYNC_RXPIN      (1 << PIN_PRS_CH)
-#define SYNC_TXC        (1 << TX_PRS_CH)
+#define SYNC_RXPIN      (1 << pin_prs_ch)
+#define SYNC_TXC        (1 << tx_prs_ch)
 
 // RX TIMER DMA descriptor size
 #define TMR_DESC_SIZE   2

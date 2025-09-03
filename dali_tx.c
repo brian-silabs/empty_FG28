@@ -32,6 +32,10 @@
 static unsigned int daliTxCh;
 #endif
 
+uint32_t pin_prs_ch = 0;
+uint32_t tx_prs_ch = 1;
+uint32_t timer_prs_ch = 2;
+
 // DALI status
 SL_ALIGN(4) DaliStatus_t daliStatus;
 
@@ -42,19 +46,9 @@ SL_ALIGN(4) static LDMA_Descriptor_t descTx[TX_DESC_SIZE];
 // Constant structures for DMA transfer
 static const LDMA_TransferCfg_t xferTx =
   LDMA_TRANSFER_CFG_PERIPHERAL(SPI_DMA_TXREQ);
-#if !defined(DALI_SECONDARY)
+
 static const LDMA_Descriptor_t m2pFwdBwdTx =
   LDMA_DESCRIPTOR_SINGLE_M2P_BYTE(txData, &SPI_USART->TXDATA, TX_BUFFER_SIZE);
-#else
-static const LDMA_Descriptor_t m2pFwdBwdTx =
-  LDMA_DESCRIPTOR_LINKREL_M2P_BYTE(txData, &SPI_USART->TXDATA,
-                                   TX_BUFFER_SIZE, 1UL);
-static const LDMA_Descriptor_t syncLinkBwdTxc =
-  LDMA_DESCRIPTOR_LINKREL_SYNC(0, SYNC_TXC, SYNC_TXC, SYNC_TXC,
-                               1UL);
-static const LDMA_Descriptor_t wriSingleTx =
-  LDMA_DESCRIPTOR_SINGLE_WRITE(DALI_BACKWARD_TX_DONE, &daliStatus);
-#endif
 
 
 /*
@@ -107,19 +101,10 @@ static void initTransmitCollisionDetection(void)
  ******************************************************************************/
 static void initDaliLdma(void)
 {
-#if defined(DALI_USE_DMADRV)
   // Initialize DMA driver
   DMADRV_Init();
   // Enable PRS inputs to set respective bits of LDMA SYNC register
-  setLdmaSyncPrs();
-#else
-  LDMA_Init_t init = LDMA_INIT_DEFAULT;
-
-  // Enable PRS inputs to set respective bits of LDMA SYNC register
-  init.ldmaInitCtrlSyncPrsSetEn = SYNC_RXPIN + SYNC_TXC;
-  // Initialize DMA
-  LDMA_Init(&init);
-#endif
+  LDMA->SYNCHWEN |= ((SYNC_RXPIN + SYNC_TXC) << _LDMA_SYNCHWEN_SYNCSETEN_SHIFT);
 }
 
 /***************************************************************************//**
@@ -144,21 +129,19 @@ static void initDaliTx(void)
   USART_SpiTransfer(SPI_USART, TX_IDLE_OUTPUT);
 
   // Enable routing for SPI TX pin (USART to GPIO), USART TXC as PRS source
-  setTxGpioPrs();
+  GPIO->USARTROUTE[SPI_USART_NUM].ROUTEEN =
+    GPIO_USART_ROUTEEN_TXPEN;
+  GPIO->USARTROUTE[SPI_USART_NUM].TXROUTE =
+    (SPI_MOSI_PORT << _GPIO_USART_TXROUTE_PORT_SHIFT)
+    | (SPI_MOSI_PIN << _GPIO_USART_TXROUTE_PIN_SHIFT);
+  PRS_SourceAsyncSignalSet(tx_prs_ch, TX_PRS_SRC, TX_PRS_SIG);
 
   // Request a DMA channel without callback function if using DMADRV
-  allocateTxDmaCh();
+  DMADRV_AllocateChannel(&daliTxCh, NULL);
 
   // Setup LMDA descriptor(s) for DALI TX
   *desc = m2pFwdBwdTx;
   desc->xfer.doneIfs = 0;
-#if defined(DALI_SECONDARY)
-  desc++;
-  *desc = syncLinkBwdTxc;
-
-  desc++;
-  *desc = wriSingleTx;
-#endif
 }
 
 /***************************************************************************//**
@@ -167,11 +150,8 @@ static void initDaliTx(void)
  ******************************************************************************/
 void initDali(void)
 {
-  // Initialize LDMA
-  initDaliLdma();
-
   // Configure HFXO as TIMER clock source (EM01GRPACLK) for EFR32 S2
-  setTimerClk();
+  CMU_ClockSelectSet(cmuClock_EM01GRPACLK, cmuSelect_HFXO);
 
   // Enable peripheral clocks
   CMU_ClockEnable(cmuClock_GPIO, true);
@@ -180,10 +160,17 @@ void initDali(void)
   CMU_ClockEnable(TO_TIMER_CLK, true);
   CMU_ClockEnable(SPI_USART_CLK, true);
 
+  tx_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
+  pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
+  timer_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
+
+  // Initialize LDMA
+  initDaliLdma();
+
   // Initialize USART for DALI TX
   initDaliTx();
 
-  //
+  // Initialize collision detection PRS signaling
   //initTransmitCollisionDetection();
 
   // Initialize TIMER and PRS for DALI RX
@@ -203,7 +190,7 @@ void initDali(void)
  ******************************************************************************/
 void startDaliTxDma(uint8_t addr, uint8_t data)
 {
-#if !defined(DALI_SECONDARY)
+
   uint16_t addrCode;
   uint16_t dataCode;
 
@@ -224,31 +211,13 @@ void startDaliTxDma(uint8_t addr, uint8_t data)
                         | (dataCode >> RIGHT_SHIFT0));
   txData[6] = (uint8_t)(dataCode >> RIGHT_SHIFT1);
   txData[7] = (uint8_t)((dataCode << LEFT_SHIFT0) | STOP_NIBBLE);
-#else
-  (void)addr;
-  (void)data;
-  uint16_t dataCode;
-
-  // Set backward TX in progress
-  setDaliStatus(DALI_BACKWARD_TX);
-
-  // Get the encoded data from table
-  dataCode = manchesterEncodeTable[data];
-
-  // Pack the data with start and stop bit for backward frame
-  txData[0] = (uint8_t)(START_NIBBLE | (dataCode >> RIGHT_SHIFT0));
-  txData[1] = (uint8_t)(dataCode >> RIGHT_SHIFT1);
-  txData[2] = (uint8_t)((dataCode << LEFT_SHIFT0) | STOP_NIBBLE);
-#endif
 
   // Activate forward or backward frame DMA TX
-  startTxTransfer();
+  LDMA_StartTransfer(daliTxCh, (void *)&xferTx, (void *)&descTx);
 
-#if !defined(DALI_SECONDARY)
   // No interrupt for TX
-  diableTxDmaInt();
+  LDMA_IntDisable(1 << daliTxCh);
 
   // Setup DMA to receive backward frame
   startDaliRxDma();
-#endif
 }
