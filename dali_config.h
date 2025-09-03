@@ -47,12 +47,12 @@ extern uint32_t timer_prs_ch;
 #endif
 
 // TX pin
-#define SPI_MOSI_PIN    8
-#define SPI_MOSI_PORT   gpioPortD
+#define SPI_MOSI_PIN    4
+#define SPI_MOSI_PORT   gpioPortB
 
 // RX pin
-#define DALI_RX_PIN     7
-#define DALI_RX_PORT    gpioPortD
+#define DALI_RX_PIN     5
+#define DALI_RX_PORT    gpioPortB
 
 // PRS DMA request number (0 or 1)
 #define DMAREQ_NUM      0

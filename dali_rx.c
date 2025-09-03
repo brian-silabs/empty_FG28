@@ -126,7 +126,7 @@ void initDaliRxPrs(void)
                     false);
 
   pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
-  PRS_SourceAsyncSignalSet(pin_prs_ch, PRS_ASYNC_CH_CTRL_SOURCESEL_NONE, PIN_PRS_SIG);
+  PRS_SourceAsyncSignalSet(pin_prs_ch, PRS_ASYNC_CH_CTRL_SOURCESEL_NONE, PIN_PRS_SIG);//TODO why NONE on sourcesel
 
   // Setup RX pin LDMA descriptor, wait TX complete to start
   *descPin = syncLinkTxc;
@@ -231,6 +231,7 @@ void initDaliRxTimer(void)
   NVIC_ClearPendingIRQ(TO_TIMER_IRQn);
 
   // Configure RX TIMER OF as PRS source
+  timer_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
   PRS_SourceAsyncSignalSet(timer_prs_ch, TIMER_PRS_SRC, TIMER_PRS_SIG);
 
   // Select PRS channel for DMA request

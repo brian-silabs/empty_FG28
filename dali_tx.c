@@ -71,28 +71,35 @@ static void initTransmitCollisionDetection(void)
   CMU_ClockEnable(cmuClock_PRS, true);
 
   uint32_t usartTxGpioPrs = PRS_GetFreeChannel(prsTypeAsync);
-  uint32_t usartTxCollisionPrs = PRS_GetFreeChannel(prsTypeAsync);
-
-  if((usartTxGpioPrs > 5) || (usartTxCollisionPrs > 5))
-  {
-    while(1);//wont work on port A B
-  }
-
   // USART0_TX_GPIO --------- PRS CHx --------> XOR
   PRS_SourceAsyncSignalSet(usartTxGpioPrs,
                            PRS_ASYNC_CH_CTRL_SOURCESEL_GPIO,
-                           PRS_ASYNC_CH_CTRL_SIGSEL_GPIOPIN7);
+                           PRS_ASYNC_CH_CTRL_SIGSEL_GPIOPIN4);
 
+  GPIO_ExtIntConfig(SPI_MOSI_PORT, SPI_MOSI_PIN, SPI_MOSI_PIN, false, false,
+                    false);
+
+  uint32_t usartTxCollisionPrs = PRS_GetFreeChannel(prsTypeAsync);
   // USART0_TX --------- PRS CHx --------> XOR
   PRS_SourceAsyncSignalSet(usartTxCollisionPrs,
                            PRS_ASYNC_CH_CTRL_SOURCESEL_USART0,
                            PRS_ASYNC_CH_CTRL_SIGSEL_USART0TX);
 
+  if((usartTxGpioPrs > 5) || (usartTxCollisionPrs > 5) )
+  {
+    while(1);//wont work on port A B
+  }
+
   // Configure PRS logic
   PRS_Combine(usartTxCollisionPrs, usartTxGpioPrs, prsLogic_A_XOR_B);
 
   // Route output to LED1
-  PRS_PinOutput(usartTxCollisionPrs, prsTypeAsync, gpioPortA , 12);
+  PRS_PinOutput(usartTxCollisionPrs, prsTypeAsync, gpioPortA , 13);
+
+#if 1
+  GPIO_PinModeSet(gpioPortA, 12, gpioModePushPull, 1);
+  PRS_PinOutput(usartTxGpioPrs, prsTypeAsync, gpioPortA , 12);
+#endif
 }
 
 /***************************************************************************//**
@@ -134,6 +141,8 @@ static void initDaliTx(void)
   GPIO->USARTROUTE[SPI_USART_NUM].TXROUTE =
     (SPI_MOSI_PORT << _GPIO_USART_TXROUTE_PORT_SHIFT)
     | (SPI_MOSI_PIN << _GPIO_USART_TXROUTE_PIN_SHIFT);
+
+  tx_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
   PRS_SourceAsyncSignalSet(tx_prs_ch, TX_PRS_SRC, TX_PRS_SIG);
 
   // Request a DMA channel without callback function if using DMADRV
@@ -160,10 +169,6 @@ void initDali(void)
   CMU_ClockEnable(TO_TIMER_CLK, true);
   CMU_ClockEnable(SPI_USART_CLK, true);
 
-  tx_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
-  pin_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
-  timer_prs_ch = PRS_GetFreeChannel(prsTypeAsync);
-
   // Initialize LDMA
   initDaliLdma();
 
@@ -171,7 +176,7 @@ void initDali(void)
   initDaliTx();
 
   // Initialize collision detection PRS signaling
-  //initTransmitCollisionDetection();
+  initTransmitCollisionDetection();
 
   // Initialize TIMER and PRS for DALI RX
   initDaliRxTimer();

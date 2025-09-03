@@ -43,6 +43,7 @@
 void app_init(void)
 {
   GPIO_PinModeSet(gpioPortA,12,gpioModePushPull,0);
+  GPIO_PinModeSet(gpioPortA,13,gpioModePushPull,0);
 
   // Initialize DALI interface
   initDali();
@@ -79,6 +80,7 @@ void app_process_action(void)
   } else {
     switch (state) {
       case DALI_FORWARD_TX:
+#if 0
         // Wait for a few ms and abort
         while(uglyWait > 0){
             uglyWait--;
@@ -88,6 +90,7 @@ void app_process_action(void)
         /* Make sure disabled first, before resetting other registers */
         USART0->CMD = USART_CMD_TXDIS;
         setDaliStatus(DALI_ABORTED_TX);
+#endif
         break;
 
       case DALI_ABORTED_TX:
