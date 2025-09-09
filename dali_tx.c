@@ -28,6 +28,8 @@
 #if defined(DALI_USE_DMADRV)
 #include "dmadrv.h"
 
+#include <stdio.h>
+
 // DMA channel for DALI TX
 static unsigned int daliTxCh;
 #endif
@@ -51,6 +53,8 @@ static const LDMA_Descriptor_t m2pFwdBwdTx =
   LDMA_DESCRIPTOR_SINGLE_M2P_BYTE(txData, &SPI_USART->TXDATA, TX_BUFFER_SIZE);
 
 
+static void initCollisionDetectionTimer(uint32_t collision_det_pulse_length_ms, uint8_t input_prs_channel);
+
 /*
    USART_TX_GPIO_PRS (A)
               |
@@ -58,7 +62,7 @@ static const LDMA_Descriptor_t m2pFwdBwdTx =
               |\
               | \
               |  )--\
-              | /     )----[ XOR ]---->  A ⊕ B
+              | /     )----[ XOR ]---->  A ⊕ B ---> TIMER0.CC0 Reload & start / stop ---> CC0.OF PRS
               |/    _/
               |   _/
               |  /
@@ -76,12 +80,17 @@ static void initTransmitCollisionDetection(void)
                            PRS_ASYNC_CH_CTRL_SOURCESEL_GPIO,
                            PRS_ASYNC_CH_CTRL_SIGSEL_GPIOPIN4);
 
-  GPIO_ExtIntConfig(SPI_MOSI_PORT, SPI_MOSI_PIN, SPI_MOSI_PIN, false, false,
-                    false);
+  GPIO_ExtIntConfig(SPI_MOSI_PORT, SPI_MOSI_PIN, SPI_MOSI_PIN, false, false, false);
 
   uint32_t usartTxCollisionPrs = PRS_GetFreeChannel(prsTypeAsync);
   // USART0_TX --------- PRS CHx --------> XOR
   PRS_SourceAsyncSignalSet(usartTxCollisionPrs,
+                           PRS_ASYNC_CH_CTRL_SOURCESEL_USART0,
+                           PRS_ASYNC_CH_CTRL_SIGSEL_USART0TX);
+
+  uint32_t usartTxBeforeXor = PRS_GetFreeChannel(prsTypeAsync);
+  // USART0_TX --------- PRS CHx --------> XOR
+  PRS_SourceAsyncSignalSet(usartTxBeforeXor,
                            PRS_ASYNC_CH_CTRL_SOURCESEL_USART0,
                            PRS_ASYNC_CH_CTRL_SIGSEL_USART0TX);
 
@@ -93,14 +102,78 @@ static void initTransmitCollisionDetection(void)
   // Configure PRS logic
   PRS_Combine(usartTxCollisionPrs, usartTxGpioPrs, prsLogic_A_XOR_B);
 
+  initCollisionDetectionTimer(20, usartTxCollisionPrs); // Activate collision detection edge measurement
+
+// Debug outputs
+#if 1
+  printf("usartTxCollision PRS CH : %d\n", usartTxCollisionPrs);
+  printf("usartTxGpio PRS CH : %d\n", usartTxGpioPrs);
+  printf("usartTxBeforeXor PRS CH : %d\n", usartTxBeforeXor);
+
   // Route output to LED1
+  GPIO_PinModeSet(gpioPortA, 13, gpioModePushPull, 1);
   PRS_PinOutput(usartTxCollisionPrs, prsTypeAsync, gpioPortA , 13);
 
-#if 1
+  GPIO_PinModeSet(gpioPortD, 10, gpioModePushPull, 1);
+  PRS_PinOutput(usartTxBeforeXor, prsTypeAsync, gpioPortD , 10);
+
   GPIO_PinModeSet(gpioPortA, 12, gpioModePushPull, 1);
   PRS_PinOutput(usartTxGpioPrs, prsTypeAsync, gpioPortA , 12);
 #endif
 }
+
+
+static void initCollisionDetectionTimer(uint32_t collision_det_pulse_length_us, uint8_t input_prs_channel)
+{
+  // Enable the GPIO and TIMER0 bus clocks
+  CMU_ClockEnable(cmuClock_GPIO, true);
+  CMU_ClockEnable(cmuClock_TIMER0, true);
+
+  // Initialize the timer
+  TIMER_Init_TypeDef timerInit = TIMER_INIT_DEFAULT;
+
+  // Configure TIMER0 for input capture mode
+  TIMER_InitCC_TypeDef timerCCInit = TIMER_INITCC_DEFAULT;
+
+  // Don't start counter on initialization
+  timerInit.enable = false;
+
+  // Configure capture/compare channel for output compare
+  timerCCInit.mode = timerCCModeCapture;
+
+  timerCCInit.prsInputType = timerPrsInputAsyncLevel;
+  timerCCInit.prsInput = true;
+  timerCCInit.prsSel = input_prs_channel;
+
+  // Configure Channel 0 controls
+  timerInit.riseAction = timerInputActionReloadStart;
+  timerInit.fallAction = timerInputActionStop;
+  timerInit.oneShot = true;
+
+  TIMER_InitCC(TIMER0, 0, &timerCCInit);
+  TIMER_Init(TIMER0, &timerInit);
+
+  //Compute TIMER0 Top value based on max pulse length
+  uint32_t timerClockFreq = CMU_ClockFreqGet(cmuClock_TIMER0);
+  uint32_t topValue = (collision_det_pulse_length_us * (timerClockFreq / 1000000));
+  TIMER_TopSet(TIMER0, topValue);
+
+  //Allow TIMER0 OF PRS output
+  uint32_t timerOutputPrsChannel = PRS_GetFreeChannel(prsTypeAsync);
+
+  // TIMER0 --------- PRS CHx --------> Pulse to LDMA based TX_DIS
+  PRS_SourceAsyncSignalSet(timerOutputPrsChannel,
+                           PRS_ASYNC_CH_CTRL_SOURCESEL_TIMER0,
+                           PRS_ASYNC_CH_CTRL_SIGSEL_TIMER0OF);
+
+#if 1
+  printf("TIMER0 OF PRS CH :  %d \n", timerOutputPrsChannel);
+  GPIO_PinModeSet(gpioPortB, 5, gpioModePushPull, 0);
+  PRS_PinOutput(timerOutputPrsChannel, prsTypeAsync, gpioPortB , 5);
+#endif
+}
+
+
 
 /***************************************************************************//**
  * @brief
@@ -130,7 +203,7 @@ static void initDaliTx(void)
   USART_InitSync(SPI_USART, &usartInit);
 
   // Configure GPIO pin for SPI TX (MOSI)
-  GPIO_PinModeSet(SPI_MOSI_PORT, SPI_MOSI_PIN, gpioModePushPull, 1);
+  GPIO_PinModeSet(SPI_MOSI_PORT, SPI_MOSI_PIN, gpioModeWiredAndPullUp, 1);
 
   // Send dummy data to set TX pin idle level
   USART_SpiTransfer(SPI_USART, TX_IDLE_OUTPUT);

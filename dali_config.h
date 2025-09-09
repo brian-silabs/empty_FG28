@@ -26,7 +26,7 @@
 
 #if defined(EFR32ZG28B312F1024IM68)
 // USARTn and TIMERn number (n = 0, 1,...)
-#define DALI_TIMER_NUM  0
+#define DALI_TIMER_NUM  1
 #define TO_TIMER_NUM    1
 #define SPI_USART_NUM   0
 
@@ -52,7 +52,7 @@ extern uint32_t timer_prs_ch;
 
 // RX pin
 #define DALI_RX_PIN     5
-#define DALI_RX_PORT    gpioPortB
+#define DALI_RX_PORT    gpioPortC
 
 // PRS DMA request number (0 or 1)
 #define DMAREQ_NUM      0
