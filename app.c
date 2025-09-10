@@ -22,6 +22,8 @@
 #include "dali_define.h"
 #include "dali_macro.h"
 
+#include "em_usart.h"
+
 
 #if (IDLE_LEVEL == 0)           // Get idle level
   uint8_t idleLevel = 0;
@@ -49,16 +51,10 @@ void app_init(void)
   initDali();
 
   // Press 1 to start
-#if !defined(DALI_SECONDARY)
   fwdAddr = 0xff;       // Broadcast address
   fwdData = 0x90;       // Query status command
   printf("\nPress 1: DALI Main (Idle Level %d) - Forward Frame TX\n",
          idleLevel);
-#else
-  bwdData = 0x64;       // Return status
-  printf("\nPress 1: DALI Secondary (Idle Level %d) - Forward Frame RX\n",
-         idleLevel);
-#endif
 }
 
 /***************************************************************************//**
@@ -68,7 +64,6 @@ void app_process_action(void)
 {
   state = getDaliStatus();
 
-#if !defined(DALI_SECONDARY)
   // Handle different status of DALI main
   if (state == DALI_IDLE) {
     c = getchar();
@@ -99,6 +94,8 @@ void app_process_action(void)
         while (!(USART0->STATUS & USART_STATUS_TXBL)) {
         }
         USART0->CMD = USART_CMD_TXEN ;
+        // Send dummy data to set TX pin idle level
+        USART_SpiTransfer(SPI_USART, TX_IDLE_OUTPUT);
         setDaliStatus(DALI_IDLE);
         break;
 
@@ -134,51 +131,4 @@ void app_process_action(void)
         break;
     }
   }
-#else
-  // Handle different status of DALI secondary
-  if (state == DALI_IDLE) {
-    c = getchar();
-    if (c == '1') {
-      c = 0;
-      printf("Waiting DALI Main Forward Frame\n");
-      startDaliRxDma();
-    }
-  } else {
-    switch (state) {
-      case DALI_DATA_RX_TIMEOUT:
-        printf("Data RX Timeout\n");
-        setDaliStatus(DALI_IDLE);
-        printf(
-          "\nPress 1: DALI Secondary (Idle Level %d) - Forward Frame RX\n",
-          idleLevel);
-        break;
-
-      case DALI_FORWARD_RX:
-        fwdAddr = 0;
-        fwdData = 0;
-        if (!decodeDaliRx(&fwdAddr, &fwdData)) {
-          printf("Forward RX Framing Error\n");
-          printf("\nPress 1: DALI Secondary (Idle Level %d) - "
-                 "Forward Frame RX\n", idleLevel);
-        }
-        break;
-
-      case DALI_BACKWARD_TX_READY:
-        startDaliTxDma(0, bwdData);
-        break;
-
-      case DALI_BACKWARD_TX_DONE:
-        setDaliStatus(DALI_IDLE);
-        printf("FWD RX - Address: %3d Data: %3d\n", fwdAddr, fwdData);
-        printf("BWD TX - Data: %3d\n", bwdData);
-        printf(
-          "\nPress 1: DALI Secondary (Idle Level %d) - Forward Frame RX\n",
-          idleLevel);
-        break;
-
-      default:
-        break;
-    }
-  }
-#endif
 }
