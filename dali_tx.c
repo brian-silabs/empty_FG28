@@ -34,6 +34,10 @@
 static unsigned int daliTxCh;
 #endif
 
+// Globally declared link descriptor
+LDMA_Descriptor_t descLink;
+const uint32_t usartTxDisableValue = USART_CMD_TXDIS;
+
 uint32_t pin_prs_ch = 0;
 uint32_t tx_prs_ch = 1;
 uint32_t timer_prs_ch = 2;
@@ -54,6 +58,11 @@ static const LDMA_Descriptor_t m2pFwdBwdTx =
 
 
 static void initCollisionDetectionTimer(uint32_t collision_det_pulse_length_ms, uint8_t input_prs_channel);
+static void initCollisionDetectionLdma(void);
+
+static bool collisionDetectionCallback(unsigned int channel,
+                                       unsigned int sequenceNo,
+                                       void *userParam);
 
 /*
    USART_TX_GPIO_PRS (A)
@@ -103,6 +112,7 @@ static void initTransmitCollisionDetection(void)
   PRS_Combine(usartTxCollisionPrs, usartTxGpioPrs, prsLogic_A_XOR_B);
 
   initCollisionDetectionTimer(20, usartTxCollisionPrs); // Activate collision detection edge measurement
+  initCollisionDetectionLdma();
 
 // Debug outputs
 #if 1
@@ -173,7 +183,48 @@ static void initCollisionDetectionTimer(uint32_t collision_det_pulse_length_us, 
 #endif
 }
 
+/**************************************************************************//**
+ * @brief Configure and start DMA
+ *****************************************************************************/
+static void initCollisionDetectionLdma(void)
+{
+  // Initialize DMA driver
+  DMADRV_Init();
 
+  // Request transfers on CC0 peripheral requests
+  LDMA_TransferCfg_t periTransferTx =
+          LDMA_TRANSFER_CFG_PERIPHERAL(ldmaPeripheralSignal_TIMER0_UFOF);
+
+  // Get default descriptor for transfer from TIM0_CC0 to the buffer
+  LDMA_Descriptor_t xfer =
+    LDMA_DESCRIPTOR_SINGLE_M2P_BYTE(&usartTxDisableValue,   // Memory source address
+                                    &USART0->CMD,           // USART0 Command register
+                                    1);                     // Just 1 transfer
+
+  // Store descriptor globally
+  descLink = xfer;
+
+  // Transfer one word per unit
+  descLink.xfer.size = ldmaCtrlSizeWord;
+
+  // Do not ignore single requests
+  // IE: When Timer OF event occurs, transfer 1 unit then wait for next compare
+  descLink.xfer.ignoreSrec = 0;
+
+  uint32_t txStopDmaChannel = 0;
+  DMADRV_AllocateChannel(&txStopDmaChannel, NULL);
+  DMADRV_LdmaStartTransfer(txStopDmaChannel, (void*)&periTransferTx, (void*)&descLink, collisionDetectionCallback, NULL);
+
+}
+
+static bool collisionDetectionCallback(unsigned int channel,
+                                       unsigned int sequenceNo,
+                                       void *userParam)
+{
+
+  setDaliStatus(DALI_ABORTED_TX);
+  return false;//When doing ping-pong transfers, return true to continue or false to stop transfers.
+}
 
 /***************************************************************************//**
  * @brief
